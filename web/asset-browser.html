@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#111419">
+  <title>Asset library · Field Theory</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 8a8 8 0 1 0 .2 7M20 3v5h-5"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 7"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 8 6 4-6 4Z"/></symbol>
+    <symbol id="i-audio" viewBox="0 0 24 24"><path d="M10 17V5l10-2v12M10 9l10-2"/><ellipse cx="6.5" cy="18" rx="3.5" ry="3"/><ellipse cx="16.5" cy="16" rx="3.5" ry="3"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+  </svg>
+  <aside class="sidebar">
+    <a class="brand" href="/" aria-label="Field Theory asset library"><span class="brand-mark">f<span>t</span></span><span>Field Theory<small>MEDIA ARCHIVE</small></span></a>
+    <p class="section-label">Library</p>
+    <nav id="sources" aria-label="Media sources"></nav>
+    <div class="sidebar-bottom"><span class="status-dot"></span><span>Served from your archive<small id="scan-time">Connecting…</small></span></div>
+  </aside>
+  <main>
+    <header class="topbar"><span class="breadcrumb">Library <span>/</span> <strong id="source-name">All assets</strong></span><button id="refresh" class="quiet-button"><svg class="icon"><use href="#i-refresh"/></svg><span>Refresh library</span></button></header>
+    <section class="library-heading"><div><p class="eyebrow">COLLECTED. KEPT. CLOSE AT HAND.</p><h1>Asset library<span class="heading-dot">.</span></h1><p class="subtitle">A place for everything you’ve saved.</p></div><div class="archive-total"><strong id="total-count">—</strong><span>assets in your archive</span></div></section>
+    <div class="toolbar">
+      <label class="search"><svg class="icon"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search files, collections, sources…" aria-label="Search media"><kbd>/</kbd></label>
+      <label class="select-label"><span class="sr-only">Collection</span><select id="collection"><option value="">All collections</option></select></label>
+      <label class="select-label"><span class="sr-only">Sort assets</span><select id="sort"><option value="newest">Recently saved</option><option value="oldest">Oldest first</option><option value="name">Filename A–Z</option><option value="largest">Largest files</option></select></label>
+    </div>
+    <div class="filter-row"><div class="type-filters" role="group" aria-label="Media type"><button data-kind="all" aria-pressed="true">All media</button><button data-kind="image" aria-pressed="false"><svg class="icon"><use href="#i-image"/></svg>Images</button><button data-kind="video" aria-pressed="false"><svg class="icon"><use href="#i-video"/></svg>Videos</button><button data-kind="audio" aria-pressed="false"><svg class="icon"><use href="#i-audio"/></svg>Audio</button></div><span id="result-count" aria-live="polite">Loading library…</span></div>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <div id="gallery" class="gallery" aria-label="Media gallery" aria-busy="true"></div>
+    <div id="empty" class="empty-state" hidden><svg class="empty-icon icon"><use href="#i-folder"/></svg><h2 id="empty-title">Your archive starts here</h2><p id="empty-description"></p><button id="clear-filters" class="primary-button" hidden>Clear filters</button></div>
+    <div class="load-more"><button id="load-more" class="quiet-button" hidden>Load more assets</button><span id="loaded-count"></span></div>
+  </main>
+  <dialog id="login" class="login-dialog" aria-labelledby="login-title"><form id="login-form"><span class="brand-mark">f<span>t</span></span><p class="eyebrow">FIELD THEORY / MEDIA ARCHIVE</p><h2 id="login-title">Your archive awaits.</h2><p>Enter the access key printed in the terminal running <code>ft assets</code>.</p><label for="access-key">Access key</label><input id="access-key" type="password" autocomplete="current-password" required><p id="login-error" class="error" role="alert"></p><button class="primary-button" id="connect" type="submit">Open library <span aria-hidden="true">↗</span></button></form></dialog>
+  <dialog id="preview" class="preview-dialog" aria-labelledby="preview-name"><div class="preview-toolbar"><span id="preview-position"></span><div><button id="previous" class="icon-button" aria-label="Previous asset"><svg class="icon previous-icon"><use href="#i-arrow"/></svg></button><button id="next" class="icon-button" aria-label="Next asset"><svg class="icon"><use href="#i-arrow"/></svg></button><button id="close-preview" class="icon-button" aria-label="Close preview"><svg class="icon"><use href="#i-close"/></svg></button></div></div><div class="preview-layout"><div id="preview-media" class="preview-media"></div><aside class="asset-details"><p id="preview-source" class="eyebrow"></p><h2 id="preview-name"></h2><dl id="preview-details"></dl><p id="preview-error" class="error" role="status" hidden>This browser couldn’t display the file. Download the original to open it.</p><a id="download" class="primary-button" download><svg class="icon"><use href="#i-download"/></svg>Download original</a><a id="open-original" class="quiet-button" target="_blank" rel="noopener">Open in new tab <span aria-hidden="true">↗</span></a></aside></div></dialog>
+</body>
+</html>

@@ -120,6 +120,18 @@ export function bookmarkMediaManifestPath(): string {
   return path.join(dataDir(), 'media-manifest.json');
 }
 
+export function profileMediaRootDir(): string {
+  return path.join(dataDir(), 'profile-media');
+}
+
+export function profileMediaDir(handle: string): string {
+  return path.join(profileMediaRootDir(), handle.toLowerCase());
+}
+
+export function profileMediaManifestPath(handle: string): string {
+  return path.join(profileMediaDir(handle), 'manifest.json');
+}
+
 export function twitterBookmarksIndexPath(): string {
   return path.join(dataDir(), 'bookmarks.db');
 }

@@ -60,17 +60,14 @@ test('extractFirefoxXCookies reads x.com cookies from a provided profile dir', a
   }
 });
 
-test('extractFirefoxXCookies falls back to twitter.com cookies when x.com is absent', async () => {
+test('extractFirefoxXCookies requires a current x.com session', async () => {
   const profileDir = await createFirefoxProfile([
     { host: '.twitter.com', name: 'ct0', value: 'legacy-csrf-token' },
     { host: '.twitter.com', name: 'auth_token', value: 'legacy-auth-token' },
   ]);
 
   try {
-    const cookies = extractFirefoxXCookies(profileDir);
-    assert.equal(cookies.csrfToken, 'legacy-csrf-token');
-    assert.match(cookies.cookieHeader, /ct0=legacy-csrf-token/);
-    assert.match(cookies.cookieHeader, /auth_token=legacy-auth-token/);
+    assert.throws(() => extractFirefoxXCookies(profileDir), /No ct0 CSRF cookie/);
   } finally {
     fs.rmSync(profileDir, { recursive: true, force: true });
   }

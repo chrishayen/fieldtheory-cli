@@ -8,6 +8,8 @@ import type { SyncProgress, GapFillProgress, FolderSyncProgress } from './graphq
 import type { BookmarkFolder, QuotedTweetSnapshot } from './types.js';
 import { DEFAULT_MEDIA_MAX_BYTES, fetchBookmarkMediaBatch } from './bookmark-media.js';
 import type { MediaFetchManifest, MediaFetchProgress } from './bookmark-media.js';
+import { registerFetchMediaCommand } from './fetch-media-cli.js';
+import { registerAssetBrowserCommand } from './asset-browser-cli.js';
 import {
   buildIndex,
   searchBookmarks,
@@ -2032,6 +2034,7 @@ export function buildCli() {
     }));
 
   registerCompanionCommands(program, safe);
+  registerAssetBrowserCommand(program, safe);
 
   // ── sample ──────────────────────────────────────────────────────────────
 
@@ -2056,26 +2059,9 @@ export function buildCli() {
       }
     }));
 
-  // ── fetch-media ─────────────────────────────────────────────────────────
-
-  program
-    .command('fetch-media')
-    .description('Download media assets for bookmarks')
-    .option('--limit <n>', 'Max pending bookmarks to process (default: all)', (v: string) => Number(v))
-    .option('--max-bytes <n>', 'Per-asset byte limit (default: 200 MB)', (v: string) => Number(v), DEFAULT_MEDIA_MAX_BYTES)
-    .option('--skip-profile-images', 'Skip downloading author profile images')
-    .option('--retry-failed', 'Retry failed media entries without waiting for backoff')
-    .action(safe(async (options) => {
-      if (!requireData()) return;
-      await runMediaFetchWithProgress({
-        limit: typeof options.limit === 'number' && !Number.isNaN(options.limit) ? options.limit : undefined,
-        maxBytes: typeof options.maxBytes === 'number' && !Number.isNaN(options.maxBytes)
-          ? options.maxBytes
-          : DEFAULT_MEDIA_MAX_BYTES,
-        skipProfileImages: Boolean(options.skipProfileImages),
-        retryFailed: Boolean(options.retryFailed),
-      });
-    }));
+  registerFetchMediaCommand(program, {
+    safe, requireData, printJson, parseCookieOption, createSpinner, runWithSpinner, runMediaFetchWithProgress,
+  });
 
   // ── ft md ── Export bookmarks as markdown files ────────────────────────
 

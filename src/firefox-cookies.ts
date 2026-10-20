@@ -167,9 +167,9 @@ function queryWithNodeSqlite(
   try {
     const placeholders = names.map(() => '?').join(', ');
     const stmt = db.prepare(
-      `SELECT name, value FROM moz_cookies WHERE host LIKE ? AND name IN (${placeholders});`
+      `SELECT name, value FROM moz_cookies WHERE (host = ? OR host LIKE ?) AND name IN (${placeholders});`
     );
-    return stmt.all(`%${host}`, ...names).map((row) => ({
+    return stmt.all(host, `%.${host}`, ...names).map((row) => ({
       name: String(row.name ?? ''),
       value: String(row.value ?? ''),
     }));
@@ -192,7 +192,7 @@ function queryFirefoxCookies(
 
   const safeHost = host.replace(/'/g, "''");
   const nameList = names.map(n => `'${n.replace(/'/g, "''")}'`).join(',');
-  const sql = `SELECT name, value FROM moz_cookies WHERE host LIKE '%${safeHost}' AND name IN (${nameList});`;
+  const sql = `SELECT name, value FROM moz_cookies WHERE (host = '${safeHost}' OR host LIKE '%.${safeHost}') AND name IN (${nameList});`;
   const tryQueryWithBinary = (path: string): string =>
     execFileSync('sqlite3', ['-json', path, sql], {
       encoding: 'utf8',
@@ -240,17 +240,16 @@ function queryFirefoxCookies(
 
 // ── Main export ──────────────────────────────────────────────────────────────
 
-export function extractFirefoxXCookies(profileDir?: string): ChromeCookieResult {
+export function extractFirefoxCookies(domain: string, names: string[], profileDir?: string): Record<string, string> {
+  if (!/^[a-z0-9.-]+$/.test(domain) || names.length === 0) throw new Error('Invalid cookie query.');
   const dir = profileDir ?? detectFirefoxProfileDir();
-  const dbPath = join(dir, 'cookies.sqlite');
   ensureFirefoxCookieBackendAvailable();
+  return Object.fromEntries(queryFirefoxCookies(join(dir, 'cookies.sqlite'), domain.replace(/^\./, ''), names)
+    .map(cookie => [cookie.name, cookie.value]));
+}
 
-  let cookies = queryFirefoxCookies(dbPath, '.x.com', ['ct0', 'auth_token']);
-  if (cookies.length === 0) {
-    cookies = queryFirefoxCookies(dbPath, '.twitter.com', ['ct0', 'auth_token']);
-  }
-
-  const cookieMap = new Map(cookies.map(c => [c.name, c.value]));
+export function extractFirefoxXCookies(profileDir?: string): ChromeCookieResult {
+  const cookieMap = new Map(Object.entries(extractFirefoxCookies('x.com', ['ct0', 'auth_token'], profileDir)));
   const ct0 = cookieMap.get('ct0');
   const authToken = cookieMap.get('auth_token');
 

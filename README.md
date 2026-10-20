@@ -151,9 +151,95 @@ Packaged variants can override the bundle id with `FT_APP_BUNDLE_ID`. Advanced d
 |---------|-------------|
 | `ft index` | Rebuild search index from JSONL cache (preserves classifications) |
 | `ft fetch-media` | Backfill/download X media assets for existing bookmarks (default: all pending bookmarks) |
+| `ft fetch-media <profile-media-url>` | Download every photo from an X profile media timeline at original resolution, with a resumable per-profile manifest |
+| `ft fetch-media <instagram-profile-url>` | Download accessible Instagram photos and videos from posts, reels, stories, highlights, tagged posts, and profile pictures using your browser session |
+| `ft fetch-media <subreddit-url>` | Download images, galleries, GIFs, and videos from a subreddit; also accepts `r/name` |
 | `ft fetch-media --skip-profile-images` | Download post media without author profile images |
 | `ft status` | Show sync/classification status and data location |
 | `ft path` | Print data directory path |
+
+### Web asset browser (proof of concept)
+
+Run `ft assets` to browse downloaded media in a dark web gallery. It includes bookmark,
+X profile, Instagram, and subreddit downloads, with filename search, source/collection
+filters, image previews, video/audio playback, and original-file downloads.
+
+```bash
+ft assets
+ft assets --port 8080 --root /path/to/custom-downloads /another/media-folder
+ft assets --host 127.0.0.1
+```
+
+The server listens on `0.0.0.0:4318` by default and prints access links for this machine's
+network addresses. Open one from another device on the same network or VPN; keep the
+terminal running. The key in the link signs you in automatically, or enter the printed
+access key on the sign-in screen. Set `FT_ASSET_TOKEN` to keep the same key across restarts;
+otherwise each launch generates a new one. For public internet access, put the server
+behind an HTTPS reverse proxy; the built-in server uses HTTP.
+
+Use **Refresh library** after downloads finish. `--root` adds custom output folders to the
+standard archive locations; `FT_DATA_DIR` is respected. Only supported image, video,
+and audio files are served, never cookie/session files or download manifests. Reused
+Instagram media file symlinks are included; directory symlinks are skipped. The browser
+is read-only and streams originals directly, so large images can load slowly on remote
+connections and playback depends on the browser's codec support.
+
+### Subreddit media downloads
+
+Install the Reddit downloader once (Python 3.10+ with `venv` and `pip`), and install `ffmpeg` on your system for video/audio merging:
+
+```bash
+ft install reddit
+ft fetch-media r/EarthPorn --browser chrome --limit 100
+ft fetch-media https://www.reddit.com/r/aww/ --browser chrome --output ./reddit-archive
+ft fetch-media 'https://www.reddit.com/r/pics/top/?t=month' --browser firefox --limit 50 --json
+ft fetch-media r/pics --browser firefox
+```
+
+Subreddit names and root URLs select the newest posts. URLs can select `/new`, `/hot`, `/top`, `/rising`, or `/controversial`; top and controversial listings accept `t=hour|day|week|month|year|all`. `--limit` bounds the number of posts processed, including text-only posts, and keeps all slides from each selected gallery. Without a limit, the downloader follows the listing until Reddit stops returning posts. Reddit listings expose a limited history, so this does not guarantee a complete historical archive of a subreddit.
+
+Downloads include Reddit-hosted photos, gallery slides, GIFs, native videos with audio where available, crossposted media, and linked media supported by [gallery-dl](https://gdl-org.github.io/docs/supportedsites.html). Native video extraction and merging use yt-dlp and ffmpeg. Unsupported links and text-only posts are skipped. Comments and links in post bodies are not crawled. Failed external media is not replaced with a preview thumbnail.
+
+Open the subreddit in your browser first, sign in if needed, then select that browser with `--browser`. The existing `--chrome-user-data-dir`, `--chrome-profile-directory`, and `--firefox-profile-dir` options select a browser profile. `FT_BROWSER`, `FT_CHROME_USER_DATA_DIR`, and `FT_CHROME_PROFILE_DIRECTORY` also select a session using the CLI's shared browser settings. Reddit cookies, including its `loid` browser-visit cookie, travel to the downloader over an in-memory pipe, stay scoped to Reddit, and are not saved in the archive.
+
+Without a browser/profile selection, requests are anonymous and Reddit may return **"You've been blocked by network security."** The CLI reports whether browser cookies were sent and records `failureReason: "reddit-network-block"` in the result. If no cookies were sent, repeat the command with `--browser chrome` or `--browser firefox`. If cookies were sent, verify that the subreddit loads in that exact browser profile, then retry once to read fresh cookies. Browser cookies do not guarantee access; if Reddit continues blocking the request, the downloader cannot resolve that server-side restriction. Reinstalling the downloader or repeatedly retrying the same request does not refresh browser cookies.
+
+Media is stored under `~/.fieldtheory/bookmarks/subreddit-media/<name>/`, or `FT_DATA_DIR/subreddit-media/<name>/`, unless `--output` is supplied. Each output directory belongs to one subreddit. `downloads.sqlite3` records successfully downloaded assets; repeat the command to check the listing again, skip saved assets, and retry failures. Keep this history file with its media: manually deleting media does not remove its download-history entries. Partial transfer files are retained for the downloader to resume where supported.
+
+`manifest.json` records the latest run's source, paths, and status. `complete` means the exposed listing finished; a run with `--limit` reports `limited`. Failures report `partial` with exit code 1; Ctrl-C reports `interrupted` with exit code 130. `--json` keeps the result on stdout and progress on stderr. A forced shutdown may leave `.reddit-downloading` in the output directory; remove it only after confirming that no downloader is still running.
+
+Reddit supports `--delay-ms` (default 600), but rejects `--max-bytes`, `--max-pages`, `--retry-failed`, `--cookies`, `--reuse-from`, and `--skip-profile-images`. There is no per-file size cap. `ft install reddit --python /path/to/python` chooses the setup interpreter. Setup installs pinned gallery-dl and yt-dlp versions under `FT_DATA_DIR/tools/reddit`; to use another environment, install `python/reddit-requirements.txt` there and set `FT_REDDIT_PYTHON` to its Python executable.
+
+### Instagram profile archives
+
+Install the Instagram downloader once (requires Python 3.9+ with `venv` and `pip`):
+
+```bash
+ft install instagram
+```
+
+Log into Instagram in your browser, then pass a profile URL:
+
+```bash
+ft fetch-media https://www.instagram.com/username/ --browser chrome
+ft fetch-media https://www.instagram.com/username/ --browser firefox
+ft fetch-media https://www.instagram.com/username/ --browser chrome --chrome-profile-directory "Profile 1" --output ./instagram-archive
+ft fetch-media https://www.instagram.com/username/ --browser chrome --reuse-from /path/to/existing-dataset
+```
+
+The CLI reads your existing Instagram session using the same Chromium/Firefox cookie readers as X, including Linux Safe Storage/KWallet support. It passes cookies to [Instaloader](https://instaloader.github.io/) over an in-memory pipe. There is no password login or saved Instagram session file. Use `--chrome-user-data-dir` or `--firefox-profile-dir` to select a custom browser location. Bare `@handles` continue to select X; Instagram requires a profile URL.
+
+The archive includes all carousel slides, photos, videos and thumbnails, reels, current stories, highlights and their covers, tagged posts, and the profile picture. Profile videos, including older videos originally published as IGTV, are collected through posts and reels. Downloads save media only: comment and geotag requests are disabled, and captions and profile/post/story metadata are not exported. It can only retrieve content your session can access; expired stories, deleted posts, and inaccessible private content cannot be recovered.
+
+By default, archives are stored under `~/.fieldtheory/bookmarks/profile-media/instagram/<username>/`, or under `FT_DATA_DIR/profile-media/instagram/<username>/` when overridden. `--output` selects a different archive directory. Each archive has a `manifest.json` reporting completion or failure for profile pictures, posts, reels, tagged posts, stories, and highlights. If a response is missing a required field, that section is marked failed and the remaining sections continue; the overall result is partial. Explicit authentication/rate-limit aborts, cancellation, and filesystem errors stop the run. `--json` prints the result on stdout; progress goes to stderr. Partial/failed downloads exit with code 1 and interruptions with code 130 when handled gracefully.
+
+Run the same command again to update or resume. Existing media is reused, and the downloader keeps its internal manifest and iteration checkpoints for supported feeds. Previously saved metadata files are left untouched. An incomplete section is reported as partial, so a login challenge or rate limit is not mistaken for a complete archive. Instagram downloads have no size or page cap; the X-specific `--max-bytes`, `--max-pages`, `--delay-ms`, `--cookies`, and `--retry-failed` options and bookmark `--limit` are rejected. `--skip-profile-images` skips the account's profile picture.
+
+`--reuse-from` scans original JPG/MP4 downloads in the source directory and its immediate `video/` directory. It recognizes `<username>_<timestamp>_<media-id>_<owner-id>` filenames and Instaloader's UTC timestamp filenames when the dataset has a numeric `id` file. Matching uses the post owner and each carousel slide's media ID, or its timestamp and slide number. Files with invalid media signatures, edited filenames, sorted copies, and extracted frames are excluded. Matches become symbolic links in the new archive, leaving the source files unchanged and avoiding another download or full copy. Keep the source dataset mounted at the same path; symbolic-link support is required. Instagram still needs to provide post listings and media URLs to locate files, so reuse cannot remove a server rate limit.
+
+For a new profile, the downloader searches Instagram for an exact username match, then verifies the account ID against fresh profile information. Similar usernames and conflicting IDs are rejected. A missing search result is reported as a lookup failure; it does not establish that the account does not exist. The verified ID is retained in the internal manifest, and subsequent runs or reuse datasets with an account ID bypass search. This lookup avoids the `web_profile_info` endpoint, which can return HTTP 429 even on a first request. Rate-limit errors identify the exact failed phase and server response.
+
+Setup installs the pinned Instaloader version into an isolated environment under `FT_DATA_DIR/tools/instagram`. To choose Python, use `ft install instagram --python /path/to/python`. To use an existing environment instead, install `python/requirements.txt` there and set `FT_INSTAGRAM_PYTHON` to its Python executable.
 
 ## Agent integration
 
@@ -292,9 +378,11 @@ Session sync extracts cookies from your browser's local database. Use `ft sync -
 
 ## Security
 
-**Your data stays local.** No telemetry, no analytics, nothing phoned home. The CLI only makes network requests to X's API during sync.
+**Your data stays local.** No telemetry or analytics. Bookmark sync contacts X; Instagram archives contact Instagram and its media servers; subreddit downloads contact Reddit and linked media hosts. `ft install instagram` and `ft install reddit` download their dependencies from the configured Python package index.
 
 **Chrome session sync** reads cookies from Chrome's local database, uses them for the sync request, and discards them. Cookies are never stored separately.
+
+**Instagram profile downloads** import the selected browser's Instagram cookies in memory and never write those credentials into the archive or a separate session file.
 
 **OAuth tokens** are stored with `chmod 600` (owner-only). Treat `~/.fieldtheory/bookmarks/oauth-token.json` like a password.
 
