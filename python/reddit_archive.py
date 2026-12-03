@@ -8,6 +8,9 @@ def build_config(request):
     reddit = {
         "api": "rest",
         "cookies": request["cookies"],
+        # Cookies alone still hit Reddit's network-security block with the
+        # default HTTP client. Match the browser's headers and TLS ciphers.
+        "browser": request["browser"],
         "comments": 0,
         "morecomments": False,
         "selftext": False,

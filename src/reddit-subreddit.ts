@@ -53,7 +53,7 @@ export async function fetchSubredditMedia(source: string, options: RedditDownloa
   options.signal?.throwIfAborted();
   const python = await dependencies.resolvePython();
   options.signal?.throwIfAborted();
-  const cookies = dependencies.loadSession(options);
+  const { cookies, browser } = dependencies.loadSession(options);
   const sessionSource = Object.keys(cookies).length ? 'browser-cookies' : 'none';
   options.onProgress?.(sessionSource === 'none'
     ? 'Reddit: no browser cookies selected. Use --browser with a browser that can open the subreddit if access is blocked.\n'
@@ -87,7 +87,7 @@ export async function fetchSubredditMedia(source: string, options: RedditDownloa
     await writeJson(manifestPath, result);
     try {
       const processResult = await dependencies.runProcess({ python, ...target, outputDir,
-        archivePath: result.archivePath, cookies, limit: options.limit, delayMs,
+        archivePath: result.archivePath, cookies, browser, limit: options.limit, delayMs,
         signal: options.signal, onProgress: options.onProgress });
       result.exitCode = processResult.exitCode;
       result.failureReason = processResult.failureReason;
@@ -97,7 +97,7 @@ export async function fetchSubredditMedia(source: string, options: RedditDownloa
         result.error = processResult.failureReason === 'reddit-network-block'
           ? 'Reddit blocked this request with its network security check. ' + (sessionSource === 'none'
             ? 'No browser cookies were sent. Open the subreddit in your browser, sign in if needed, then repeat this command with --browser chrome or --browser firefox.'
-            : 'Browser cookies were sent, but Reddit still rejected the request. Open the subreddit in that same browser profile and verify it loads, then retry once to read fresh cookies. If it remains blocked, this downloader cannot resolve the server-side restriction.')
+            : 'Browser cookies and a matching browser request profile were sent, but Reddit still rejected the request. Open the subreddit in that same browser profile and verify it loads, then retry once to read fresh cookies. If it remains blocked, Reddit may be restricting automated access from this session or network.')
           : 'Reddit download did not finish successfully. Check the downloader output and retry; saved media is retained.';
       }
     } catch (error) {

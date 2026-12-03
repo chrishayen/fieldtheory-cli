@@ -12,7 +12,7 @@ async function fixture(fn: (dir: string) => Promise<void>) {
 }
 const dependencies = (runProcess: typeof runRedditProcess) => ({
   resolvePython: async () => 'fixture-python',
-  loadSession: () => ({ reddit_session: 'synthetic-secret' }),
+  loadSession: () => ({ cookies: { reddit_session: 'synthetic-secret' }, browser: 'firefox' as const }),
   runProcess,
 });
 
@@ -22,6 +22,7 @@ test('subreddit archive persists status, reuses history path, and never saves cr
     const deps = dependencies(async request => {
       count++;
       assert.equal(request.cookies.reddit_session, 'synthetic-secret');
+      assert.equal(request.browser, 'firefox');
       assert.equal(request.archivePath, path.join(outputDir, 'downloads.sqlite3'));
       assert.equal(request.listingUrl, 'https://www.reddit.com/r/pics/new/');
       assert.equal(JSON.parse(await readFile(path.join(outputDir, 'manifest.json'), 'utf8')).status, 'running');
@@ -61,11 +62,11 @@ test('network-block results explain whether browser cookies were sent and keep J
     const browserResult = await fetchSubredditMedia('r/pics', { outputDir }, deps);
     assert.equal(browserResult.sessionSource, 'browser-cookies');
     assert.equal(browserResult.status, 'partial');
-    assert.match(browserResult.error!, /Browser cookies were sent/);
+    assert.match(browserResult.error!, /Browser cookies and a matching browser request profile were sent/);
     assert.match(browserResult.error!, /same browser profile/);
     let progress = '';
     const anonymousResult = await fetchSubredditMedia('r/pics', { outputDir, onProgress: message => { progress += message; } },
-      { ...deps, loadSession: () => ({}) });
+      { ...deps, loadSession: () => ({ cookies: {}, browser: 'chrome' }) });
     assert.equal(anonymousResult.sessionSource, 'none');
     assert.equal(anonymousResult.failureReason, 'reddit-network-block');
     assert.match(anonymousResult.error!, /No browser cookies were sent/);

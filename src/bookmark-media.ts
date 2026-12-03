@@ -1,7 +1,6 @@
-import path from 'node:path';
-import { createHash } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
 import { ensureDir, pathExists, readJson, readJsonLines, writeJson } from './fs.js';
+import { bookmarkAddedAt } from './bookmark-dates.js';
+import { BookmarkMediaStorage } from './bookmark-media-storage.js';
 import { bookmarkMediaDir, bookmarkMediaManifestPath, twitterBookmarksCachePath } from './paths.js';
 import type { BookmarkRecord } from './types.js';
 
@@ -20,6 +19,9 @@ export interface MediaFetchEntry {
   status: 'downloaded' | 'skipped_too_large' | 'failed';
   reason?: string;
   fetchedAt: string;
+  bookmarkedAt?: string | null;
+  /** Actual bookmark date last written into this file's tags and mtime. */
+  dateStampedAt?: string;
 }
 
 export interface MediaFetchManifest {
@@ -81,19 +83,6 @@ function mediaEntryKey(tweetId: string, sourceUrl: string, isProfileImage: boole
 
 function mediaEntryKeyFromEntry(entry: MediaFetchEntry): string {
   return mediaEntryKey(entry.tweetId, entry.sourceUrl, entry.sourceUrl.includes('/profile_images/'));
-}
-
-function sanitizeExtFromContentType(contentType?: string, sourceUrl?: string): string {
-  if (contentType?.includes('jpeg')) return '.jpg';
-  if (contentType?.includes('png')) return '.png';
-  if (contentType?.includes('gif')) return '.gif';
-  if (contentType?.includes('webp')) return '.webp';
-  if (contentType?.includes('mp4')) return '.mp4';
-  try {
-    const ext = path.extname(new URL(sourceUrl ?? '').pathname);
-    if (ext) return ext;
-  } catch {}
-  return '.bin';
 }
 
 async function loadManifest(): Promise<MediaFetchManifest | null> {
@@ -225,7 +214,7 @@ function isFailedEntryCovered(entry: MediaFetchEntry, nowMs: number): boolean {
 }
 
 function isCoveredEntry(entry: MediaFetchEntry, maxBytes: number, retryFailed: boolean, nowMs: number): boolean {
-  if (entry.status === 'downloaded') return true;
+  if (entry.status === 'downloaded') return Boolean(entry.localPath);
   if (entry.status === 'failed') return !retryFailed && isFailedEntryCovered(entry, nowMs);
   if (entry.status !== 'skipped_too_large') return false;
   return typeof entry.bytes === 'number' && !Number.isNaN(entry.bytes) && entry.bytes > maxBytes;
@@ -276,6 +265,8 @@ export async function fetchBookmarkMediaBatch(
   await ensureDir(mediaDir);
 
   const previous = await loadManifest();
+  const storage = new BookmarkMediaStorage(mediaDir);
+  await storage.reconcile(previous?.entries ?? []);
   const coveredAssetKeys = buildCoveredAssetKeys(previous, maxBytes, retryFailed, nowMs);
   const coveredProfileImageUrls = buildCoveredProfileImageUrls(previous, maxBytes, retryFailed, nowMs);
   const bookmarks = await readJsonLines<BookmarkRecord>(twitterBookmarksCachePath());
@@ -344,6 +335,7 @@ export async function fetchBookmarkMediaBatch(
 
   for (const bookmark of candidates) {
     if (options.signal?.aborted) break;
+    const bookmarkedAt = bookmarkAddedAt(bookmark);
     const mediaTargets = resolveMediaTargets(bookmark, coveredProfileImageUrls, skipProfileImages);
 
     for (const target of mediaTargets) {
@@ -451,13 +443,10 @@ export async function fetchBookmarkMediaBatch(
           continue;
         }
 
-        const digest = createHash('sha256').update(buffer).digest('hex').slice(0, 16);
-        const ext = sanitizeExtFromContentType(response.headers.get('content-type') ?? contentType ?? undefined, sourceUrl);
-        const filename = isProfileImage
-          ? `${digest}${ext}`
-          : `${tweetId}-${digest}${ext}`;
-        const localPath = path.join(mediaDir, filename);
-        await writeFile(localPath, buffer);
+        const localPath = await storage.save(buffer, {
+          tweetId, sourceUrl, isProfileImage, bookmarkedAt, fetchedAt,
+          contentType: response.headers.get('content-type') ?? contentType,
+        });
         if (isProfileImage) coveredProfileImageUrls.add(sourceUrl);
         else coveredAssetKeys.add(key);
 

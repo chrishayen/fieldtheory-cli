@@ -40,7 +40,7 @@ class RedditArchiveTests(unittest.TestCase):
         self.request = {"listingUrl": "https://www.reddit.com/r/pics/new/",
                         "outputDir": self.temp.name,
                         "archivePath": str(Path(self.temp.name) / "downloads.sqlite3"),
-                        "cookies": {"reddit_session": "synthetic-secret"}, "delayMs": 0}
+                        "cookies": {"reddit_session": "synthetic-secret"}, "browser": "chrome", "delayMs": 0}
         self.requests = []
 
     def response(self, session, method, url, **kwargs):
@@ -150,6 +150,24 @@ class RedditArchiveTests(unittest.TestCase):
         self.assertEqual(prepared.headers["Cookie"], "loid=synthetic-browser-visit-token")
         media = reddit.session.prepare_request(requests.Request("GET", "https://i.redd.it/example.png"))
         self.assertNotIn("Cookie", media.headers)
+
+    def test_reddit_uses_selected_browser_headers_without_changing_child_sessions(self):
+        for browser, marker in [("chrome", "Chrome/"), ("firefox", "Firefox/")]:
+            with self.subTest(browser=browser):
+                self.request["browser"] = browser
+                config.clear()
+                for key, value in build_config(self.request).items():
+                    config.set((), key, value)
+                reddit = extractor.find(self.request["listingUrl"])
+                reddit.initialize()
+                prepared = reddit.session.prepare_request(requests.Request("GET", self.request["listingUrl"]))
+                self.assertIn(marker, prepared.headers["User-Agent"])
+                self.assertEqual(prepared.headers["Sec-Fetch-Mode"], "navigate")
+                self.assertIn("reddit_session=synthetic-secret", prepared.headers["Cookie"])
+                child = extractor.find("https://i.imgur.com/example.png")
+                child.initialize()
+                self.assertNotIn("Sec-Fetch-Mode", child.session.headers)
+                self.assertFalse(any(c.name == "reddit_session" for c in child.cookies))
 
     def test_listing_access_errors_return_failure(self):
         self.pages = {None: {"error": 403, "message": "Forbidden"}}

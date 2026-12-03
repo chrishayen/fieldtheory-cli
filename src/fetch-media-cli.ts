@@ -17,7 +17,7 @@ interface MediaCommandContext {
   parseCookieOption: (cookies: unknown) => { csrfToken?: string; cookieHeader?: string };
   createSpinner: (render: () => string, options: { onSigint?: () => void }) => Spinner;
   runWithSpinner: <T>(spinner: Spinner, fn: () => Promise<T>) => Promise<T>;
-  runMediaFetchWithProgress: (options: { limit?: number; maxBytes?: number; skipProfileImages?: boolean; retryFailed?: boolean }) => Promise<unknown>;
+  runMediaFetchWithProgress: (options: { limit?: number; maxBytes?: number; skipProfileImages?: boolean; retryFailed?: boolean; people?: boolean; engine?: string }) => Promise<unknown>;
 }
 
 async function runInstagramCommand(source: string, options: any, command: Command): Promise<void> {
@@ -75,6 +75,8 @@ export function registerFetchMediaCommand(program: Command, context: MediaComman
     .option('--limit <n>', 'Max pending bookmarks or Reddit posts scanned (default: all available)', (v: string) => Number(v))
     .option('--max-bytes <n>', 'X only: per-asset byte limit (default: 200 MB)', (v: string) => Number(v), DEFAULT_MEDIA_MAX_BYTES)
     .option('--skip-profile-images', 'Skip downloading author profile images')
+    .option('--no-people', 'Bookmarks: skip face recognition and caption-based person naming')
+    .option('--engine <name>', 'Bookmarks: LLM CLI for person names (claude or codex)')
     .option('--retry-failed', 'X only: retry failed entries without waiting for backoff')
     .option('--output <dir>', 'Profile or subreddit media output directory')
     .option('--reuse-from <dir>', 'Instagram: reuse original media from an existing dataset without modifying it')
@@ -158,6 +160,8 @@ export function registerFetchMediaCommand(program: Command, context: MediaComman
           : DEFAULT_MEDIA_MAX_BYTES,
         skipProfileImages: Boolean(options.skipProfileImages),
         retryFailed: Boolean(options.retryFailed),
+        people: options.people,
+        engine: options.engine,
       });
     }));
 

@@ -1,3 +1,4 @@
+import { sanitizeBookmarkedAt } from '../src/bookmark-dates.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
@@ -11,7 +12,6 @@ import {
   parseFolderTimelineResponse,
   parseTweetArticleByRestId,
   parseTweetResultByRestId,
-  sanitizeBookmarkedAt,
   scoreRecord,
   mergeBookmarkRecord,
   mergeRecords,
@@ -807,6 +807,77 @@ test('syncGaps: transient failure does NOT stamp textExpandedAt so next run retr
   }, [truncated]);
 });
 
+for (const scenario of [
+  {
+    name: 'stops once caught up',
+    tweetIds: ['9501', '9500'],
+    options: {},
+    added: 1,
+    stopReason: 'caught up to newest stored bookmark',
+    savedCursor: undefined,
+  },
+  {
+    name: 'stops on stale pages when the newest stored bookmark is absent',
+    tweetIds: ['9499'],
+    options: { stalePageLimit: 1 },
+    added: 0,
+    stopReason: 'no new bookmarks (stale)',
+    savedCursor: 'older-cursor',
+  },
+  {
+    name: 'honors the target additions limit',
+    tweetIds: ['9501'],
+    options: { targetAdds: 1 },
+    added: 1,
+    stopReason: 'target additions reached',
+    savedCursor: 'older-cursor',
+  },
+]) {
+  test(`syncBookmarksGraphQL: large-archive incremental sync ${scenario.name}`, async () => {
+    const existing = Array.from({ length: 9500 }, (_, index) => {
+      const id = String(9500 - index);
+      return makeRecord({ id, tweetId: id });
+    });
+    const page = makeGraphQLResponse(scenario.tweetIds.map((id) => makeTweetResult({
+      rest_id: id,
+      legacy: { id_str: id },
+    })), 'older-cursor');
+
+    await withIsolatedGapFillDataDir(async () => {
+      const originalFetch = globalThis.fetch;
+      let fetchCalls = 0;
+      globalThis.fetch = (async () => {
+        fetchCalls += 1;
+        return Response.json(fetchCalls === 1 ? page : makeGraphQLResponse([]));
+      }) as typeof fetch;
+
+      try {
+        const result = await syncBookmarksGraphQL({
+          csrfToken: 'ct0',
+          cookieHeader: 'ct0=ct0; auth_token=auth',
+          delayMs: 0,
+          ...scenario.options,
+        });
+
+        assert.equal(fetchCalls, 1, 'incremental sync must not scan older pages after its stop condition');
+        assert.equal(result.pages, 1);
+        assert.equal(result.added, scenario.added);
+        assert.equal(result.totalBookmarks, existing.length + scenario.added);
+        assert.equal(result.stopReason, scenario.stopReason);
+
+        const stored = (await readFile(result.cachePath, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+        assert.equal(stored.length, existing.length + scenario.added);
+        assert.ok(stored.some((record) => record.id === scenario.tweetIds[0]));
+        const state = JSON.parse(await readFile(result.statePath, 'utf8'));
+        assert.equal(state.stopReason, scenario.stopReason);
+        assert.equal(state.lastCursor, scenario.savedCursor);
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    }, existing);
+  });
+}
+
 test('syncBookmarksGraphQL: rebuild mode does not treat merged-only pages as stale', async () => {
   const page1 = makeGraphQLResponse([
     makeTweetResult({
@@ -1074,7 +1145,7 @@ test('syncGaps: permanent quoted-tweet failure stamps quotedTweetFailedAt so rer
   }, [deadQuoted]);
 });
 
-test('parseBookmarksResponse: preserves sortIndex for bookmark ordering without fabricating bookmarkedAt', () => {
+test('parseBookmarksResponse: decodes the bookmark-added timestamp from the ordering key', () => {
   const tr = makeTweetResult();
   const resp = {
     data: {
@@ -1084,7 +1155,7 @@ test('parseBookmarksResponse: preserves sortIndex for bookmark ordering without 
             type: 'TimelineAddEntries',
             entries: [{
               entryId: 'tweet-0',
-              sortIndex: '2031520476165046272',
+              sortIndex: '1879534234334959129',
               content: {
                 itemContent: { tweet_results: { result: tr } },
               },
@@ -1094,10 +1165,10 @@ test('parseBookmarksResponse: preserves sortIndex for bookmark ordering without 
       },
     },
   };
-  const { records } = parseBookmarksResponse(resp, NOW);
+  const { records } = parseBookmarksResponse(resp, '2026-10-20T03:00:00.000Z');
   assert.equal(records.length, 1);
-  assert.equal(records[0].sortIndex, '2031520476165046272');
-  assert.equal(records[0].bookmarkedAt, null);
+  assert.equal(records[0].sortIndex, '1879534234334959129');
+  assert.equal(records[0].bookmarkedAt, '2026-10-20T02:32:06.091Z');
 });
 
 test('parseBookmarksResponse: handles missing sortIndex gracefully', () => {
@@ -1108,7 +1179,7 @@ test('parseBookmarksResponse: handles missing sortIndex gracefully', () => {
   assert.equal(records[0].bookmarkedAt, null); // no sortIndex = stays null
 });
 
-test('parseBookmarksResponse: keeps sortIndex opaque even when it decodes to an impossible date', () => {
+test('parseBookmarksResponse: rejects a bookmark key whose decoded timestamp is after the sync time', () => {
   const tr = makeTweetResult({
     legacy: {
       created_at: 'Fri Apr 03 12:00:00 +0000 2026',
@@ -1122,7 +1193,7 @@ test('parseBookmarksResponse: keeps sortIndex opaque even when it decodes to an 
             type: 'TimelineAddEntries',
             entries: [{
               entryId: 'tweet-0',
-              // Decodes to 2024-11-27T21:53:29.879Z, which is impossible for a 2026 tweet.
+              // Upper bits encode 2026-04-08, after this fixture was synced.
               sortIndex: '1861891119789912064',
               content: {
                 itemContent: { tweet_results: { result: tr } },
@@ -1372,7 +1443,7 @@ test('sanitizeBookmarkedAt: returns record unchanged when bookmarkedAt is null',
   assert.strictEqual(result, input); // same reference — no unnecessary copy
 });
 
-test('sanitizeBookmarkedAt: clears GraphQL bookmark dates even when they look plausible', () => {
+test('sanitizeBookmarkedAt: clears GraphQL dates without an ordering key', () => {
   const result = sanitizeBookmarkedAt(makeRecord({
     ingestedVia: 'graphql',
     postedAt: '2026-03-10T12:00:00.000Z',

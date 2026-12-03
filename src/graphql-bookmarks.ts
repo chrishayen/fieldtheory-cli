@@ -1,3 +1,4 @@
+import { sanitizeBookmarkedAt } from './bookmark-dates.js';
 import { ensureDir, readJsonLines, writeJsonLines, readJson, writeJson, pathExists } from './fs.js';
 import { ensureDataDir, twitterBookmarksCachePath, twitterBookmarksMetaPath, twitterBackfillStatePath } from './paths.js';
 import { loadChromeSessionConfig } from './config.js';
@@ -128,31 +129,6 @@ function parseSnowflake(value?: string | null): bigint | null {
   } catch {
     return null;
   }
-}
-
-const MAX_FUTURE_BOOKMARK_SKEW_MS = 5 * 60_000;
-
-export function sanitizeBookmarkedAt(record: BookmarkRecord): BookmarkRecord {
-  if (record.ingestedVia === 'graphql') {
-    return record.bookmarkedAt == null ? record : { ...record, bookmarkedAt: null };
-  }
-
-  const bookmarkedAtMs = parseTimestampMs(record.bookmarkedAt);
-  if (bookmarkedAtMs == null) {
-    return record.bookmarkedAt == null ? record : { ...record, bookmarkedAt: null };
-  }
-
-  const postedAtMs = parseTimestampMs(record.postedAt);
-  if (postedAtMs != null && bookmarkedAtMs < postedAtMs) {
-    return { ...record, bookmarkedAt: null };
-  }
-
-  const syncedAtMs = parseTimestampMs(record.syncedAt);
-  if (syncedAtMs != null && bookmarkedAtMs > syncedAtMs + MAX_FUTURE_BOOKMARK_SKEW_MS) {
-    return { ...record, bookmarkedAt: null };
-  }
-
-  return record;
 }
 
 function sanitizeRecords(records: BookmarkRecord[]): { records: BookmarkRecord[]; repaired: number } {
@@ -690,7 +666,7 @@ export async function syncBookmarksGraphQL(
       done: false,
     });
 
-    // Update cursor before stop checks so auto-continue has the right position
+    // Save the next position before stop checks so interrupted runs can resume.
     cursor = result.nextCursor;
 
     if (options.targetAdds && totalAdded >= options.targetAdds) {
@@ -716,92 +692,6 @@ export async function syncBookmarksGraphQL(
   }
 
   if (stopReason === 'unknown') stopReason = page >= maxPages ? 'max pages reached' : 'unknown';
-
-  // ── Auto-continue: detect users stuck at the old 10k cap ──────────
-  // If we finished an incremental sync, the user has ≥9,500 bookmarks,
-  // and there's a cursor to keep going, automatically page through to
-  // find bookmarks the old 20-per-page × 500-page cap missed.
-  const OLD_CAP_THRESHOLD = 9_500;
-  const terminalStops = new Set(['end of bookmarks']);
-  const shouldAutoContinue =
-    incremental &&
-    !options.resumeCursor &&
-    existing.length >= OLD_CAP_THRESHOLD &&
-    !terminalStops.has(stopReason) &&
-    stopReason !== 'rate limited' &&
-    cursor != null;
-
-  if (shouldAutoContinue) {
-    // Use the first page's actual item count to estimate how many pages
-    // we need to scan through before reaching bookmarks beyond the old cap.
-    const firstPageSize = allSeenIds.length > 0 ? Math.min(allSeenIds.length, pageSize) : pageSize;
-    const estimatedScanPages = Math.ceil(existing.length / firstPageSize);
-    const scanStartPage = page;
-
-    let continueAdded = 0;
-
-    options.onProgress?.({
-      page,
-      totalFetched: allSeenIds.length,
-      newAdded: totalAdded,
-      running: true,
-      done: false,
-      stopReason: `scanning past ${existing.length.toLocaleString()} existing bookmarks (~${estimatedScanPages} pages)...`,
-    });
-
-    // Continue paginating with no stale-page or caught-up limits
-    while (page < maxPages) {
-      if (options.signal?.aborted) {
-        stopReason = 'interrupted';
-        break;
-      }
-      if (Date.now() - started > maxMinutes * 60_000) {
-        stopReason = 'max runtime reached';
-        break;
-      }
-
-      const result = await fetchNextPage();
-      if (!result) break;
-      page += 1;
-
-      if (result.records.length === 0 && !result.nextCursor) {
-        stopReason = 'end of bookmarks';
-        break;
-      }
-
-      const { merged, added } = mergeRecords(existing, result.records);
-      existing = merged;
-      totalAdded += added;
-      continueAdded += added;
-      result.records.forEach((r) => allSeenIds.push(r.id));
-      cursor = result.nextCursor;
-
-      const scanProgress = page - scanStartPage;
-      options.onProgress?.({
-        page,
-        totalFetched: allSeenIds.length,
-        newAdded: totalAdded,
-        running: true,
-        done: false,
-        stopReason: continueAdded > 0
-          ? undefined // found new bookmarks — normal progress display
-          : `scanning past existing bookmarks (${scanProgress}/~${estimatedScanPages})...`,
-      });
-
-      if (!cursor) {
-        stopReason = 'end of bookmarks';
-        break;
-      }
-
-      if (page % checkpointEvery === 0) await writeJsonLines(cachePath, existing);
-
-      if (page < maxPages) await new Promise((r) => setTimeout(r, delayMs));
-    }
-
-    if (stopReason !== 'end of bookmarks' && page >= maxPages) {
-      stopReason = 'max pages reached';
-    }
-  }
 
   const syncedAt = new Date().toISOString();
   const bookmarkedAtMissing = existing.filter((record) => !record.bookmarkedAt).length;

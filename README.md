@@ -42,6 +42,55 @@ ft stats
 
 On first run, `ft sync` extracts your X session from your browser and downloads your bookmarks into `~/.fieldtheory/bookmarks/`.
 
+Bookmark media uses the date and time you added the bookmark. Sync decodes X's bookmark
+ordering key, writes that time into image/video date metadata and filesystem modification
+times, and repairs already downloaded files without downloading them again. ExifTool must
+be installed and available on `PATH`. Unknown dates remain unknown; tweet publication and
+download times are never substituted for a missing bookmark date. Shared author avatars
+are excluded from date stamping and person recognition.
+
+Media is saved under `media/YYYY-MM-DD/` using the bookmark's local calendar date.
+Files without a reliable bookmark date use `media/undated/`; shared author avatars use
+their download date. Sync refreshes manifest paths for files moved into date folders
+and downloads genuinely missing files again.
+
+Sync detects faces locally with SCRFD and extracts ArcFace embeddings using CUDA ONNX
+Runtime. Recognition covers bookmark, X-profile, and Instagram archives using
+the same scanner as the gallery, including existing shared-file links. Setup requires
+Python 3.11+ and NVIDIA CUDA 13 with cuDNN 9; models and dependencies are installed into
+an isolated environment. Images, features, and name matching stay local.
+
+Person names are suggestions from literal caption text and explicitly registered aliases.
+Posting accounts are not treated as the pictured person. Conflicting caption names clear
+the group's suggested name; multi-person files cannot supply naming evidence. Ambiguous
+matches stay unassigned instead of creating another group on every encounter. Videos are
+sampled at three points. Review individual images before using them as training data.
+Reddit media remains browsable but is excluded from recognition, person groups, and
+person dataset reviews and exports.
+
+The existing `get-bookmarks` zsh alias runs `sync` and includes these stages automatically.
+The first recognition pass can take longer; later runs reuse indexed files and names.
+
+```bash
+ft install people              # Set up the verified SCRFD/ArcFace CUDA runtime
+ft people --workers 4           # Index eligible archives, excluding Reddit, without contacting X
+ft people --rebuild --workers 4 # Back up the face index and rebuild using the current model
+ft people --limit 100           # Limit new/changed files in the recognition pass
+ft people alias --name "Mio Imada" --aliases "imada mio" "今田美桜"
+ft sync --no-people             # Download and date media, skipping recognition
+```
+
+`ft people` indexes faces; bookmark date repair runs during sync. `FT_PEOPLE_PYTHON`
+selects a Python executable containing the required OpenCV/CUDA runtime. The face index,
+curation decisions, and isolated runtime live under the bookmark data directory. Older
+face indexes must be explicitly rebuilt; saved image approvals and corrections are kept
+separately and survive a rebuild. InsightFace model weights have their own research-use
+license; see the [official model zoo](https://github.com/deepinsight/insightface/tree/master/model_zoo).
+
+The recognition worker keeps embeddings in `bookmark-people.json` and publishes a
+compact `people-catalog.json` for the gallery. Gallery reads never load face embeddings;
+large archives can exceed JavaScript's single-string limit without breaking browsing.
+
 ## Commands
 
 ### Sync
@@ -162,7 +211,35 @@ Packaged variants can override the bundle id with `FT_APP_BUNDLE_ID`. Advanced d
 
 Run `ft assets` to browse downloaded media in a dark web gallery. It includes bookmark,
 X profile, Instagram, and subreddit downloads, with filename search, source/collection
-filters, image previews, video/audio playback, and original-file downloads.
+filters, image previews, video/audio playback, and original-file downloads. Bookmark
+media also supports person-name search, an **All people** filter, and **Person A–Z**
+sorting. Date sorting and the preview's **Bookmarked** field use the bookmark-added
+timestamp. Files without a known bookmark date sort last.
+
+Matching person names appear once in a global people list across sources. Selecting a
+person includes every face group with that name; source and collection filters narrow
+the matching files. Unnamed face groups remain separate until a name is available.
+
+The **Training dataset** panel lets you combine alternate names, approve or exclude
+individual images, and correct a wrong person by entering the right name before approval.
+**Unassigned / needs review** exposes files without a named match. Use the review filter
+to revisit approved, unreviewed, or excluded files. An optional per-image description is
+saved with the approval and appended to your training trigger when exported.
+
+Face-match suggestions and caption-only candidates have separate review views. A caption
+mention can surface a saved photo even when a face was not detected or matched; it is
+explicitly marked as unconfirmed and never counts as an approved training image.
+
+**Export approved images** writes full-resolution JPG/PNG/WEBP originals, matching `.txt`
+captions, and a `provenance.jsonl` manifest. Exact duplicate files are removed; unreviewed
+and excluded images are never exported. Images changed after approval require another
+review, and an existing dataset directory is never overwritten. Gallery exports stay in
+`~/.fieldtheory/bookmarks/datasets/`; nothing is automatically copied into a training
+application's folders. The CLI can use another directory only when explicitly requested:
+
+```bash
+ft people export --person "Mio Imada" --trigger mioimada --output /path/to/new/dataset
+```
 
 ```bash
 ft assets
@@ -180,9 +257,10 @@ behind an HTTPS reverse proxy; the built-in server uses HTTP.
 Use **Refresh library** after downloads finish. `--root` adds custom output folders to the
 standard archive locations; `FT_DATA_DIR` is respected. Only supported image, video,
 and audio files are served, never cookie/session files or download manifests. Reused
-Instagram media file symlinks are included; directory symlinks are skipped. The browser
-is read-only and streams originals directly, so large images can load slowly on remote
-connections and playback depends on the browser's codec support.
+Instagram media file symlinks are included; directory symlinks are skipped. Reviews are
+saved separately from media; exports create copies. The browser streams originals
+directly, so large images can load slowly on remote connections and playback depends
+on the browser's codec support.
 
 ### Subreddit media downloads
 
@@ -200,9 +278,9 @@ Subreddit names and root URLs select the newest posts. URLs can select `/new`, `
 
 Downloads include Reddit-hosted photos, gallery slides, GIFs, native videos with audio where available, crossposted media, and linked media supported by [gallery-dl](https://gdl-org.github.io/docs/supportedsites.html). Native video extraction and merging use yt-dlp and ffmpeg. Unsupported links and text-only posts are skipped. Comments and links in post bodies are not crawled. Failed external media is not replaced with a preview thumbnail.
 
-Open the subreddit in your browser first, sign in if needed, then select that browser with `--browser`. The existing `--chrome-user-data-dir`, `--chrome-profile-directory`, and `--firefox-profile-dir` options select a browser profile. `FT_BROWSER`, `FT_CHROME_USER_DATA_DIR`, and `FT_CHROME_PROFILE_DIRECTORY` also select a session using the CLI's shared browser settings. Reddit cookies, including its `loid` browser-visit cookie, travel to the downloader over an in-memory pipe, stay scoped to Reddit, and are not saved in the archive.
+Open the subreddit in your browser first, sign in if needed, then select that browser with `--browser`. The existing `--chrome-user-data-dir`, `--chrome-profile-directory`, and `--firefox-profile-dir` options select a browser profile. `FT_BROWSER`, `FT_CHROME_USER_DATA_DIR`, and `FT_CHROME_PROFILE_DIRECTORY` also select a session using the CLI's shared browser settings. Reddit requests use gallery-dl's matching Chrome or Firefox headers and TLS ciphers; Chromium-based browsers use the Chrome request profile. Reddit cookies, including its `loid` browser-visit cookie, travel to the downloader over an in-memory pipe, stay scoped to Reddit, and are not saved in the archive.
 
-Without a browser/profile selection, requests are anonymous and Reddit may return **"You've been blocked by network security."** The CLI reports whether browser cookies were sent and records `failureReason: "reddit-network-block"` in the result. If no cookies were sent, repeat the command with `--browser chrome` or `--browser firefox`. If cookies were sent, verify that the subreddit loads in that exact browser profile, then retry once to read fresh cookies. Browser cookies do not guarantee access; if Reddit continues blocking the request, the downloader cannot resolve that server-side restriction. Reinstalling the downloader or repeatedly retrying the same request does not refresh browser cookies.
+Without a browser/profile selection, requests use the Chrome request profile without cookies and Reddit may return **"You've been blocked by network security."** The CLI reports whether browser cookies were sent and records `failureReason: "reddit-network-block"` in the result. If no cookies were sent, repeat the command with `--browser chrome` or `--browser firefox`. If cookies were sent, verify that the subreddit loads in that exact browser profile, then retry once to read fresh cookies. Reddit may still restrict automated access from a session or network. Reinstalling the downloader or repeatedly retrying the same request does not refresh browser cookies.
 
 Media is stored under `~/.fieldtheory/bookmarks/subreddit-media/<name>/`, or `FT_DATA_DIR/subreddit-media/<name>/`, unless `--output` is supplied. Each output directory belongs to one subreddit. `downloads.sqlite3` records successfully downloaded assets; repeat the command to check the listing again, skip saved assets, and retry failures. Keep this history file with its media: manually deleting media does not remove its download-history entries. Partial transfer files are retained for the downloader to resume where supported.
 

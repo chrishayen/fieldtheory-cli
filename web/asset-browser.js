@@ -1,5 +1,18 @@
+import { assetDate, filterAssets, listPeople } from './asset-browser-filters.js';
+import { createDatasetReview } from './asset-browser-review.js';
 const $ = selector => document.querySelector(selector);
 const state = { assets: [], filtered: [], source: '', kind: 'all', visible: 80, current: -1 };
+const datasetReview = createDatasetReview({ request, notify: notice,
+  onAsset: asset => {
+    state.assets[state.assets.findIndex(item => item.id === asset.id)] = asset;
+    renderPeople(); updateFilteredAssets(); renderGallery(false, asset.id);
+    if ($('#preview').open) {
+      const index = state.filtered.findIndex(item => item.id === asset.id);
+      if (index < 0) $('#preview').close(); else openPreview(index);
+    }
+  },
+  onAliases: async id => { await load(); $('#person').value = id; datasetReview.contextChanged(); filter(); },
+});
 const number = value => value.toLocaleString();
 const date = value => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const mediaUrl = asset => `/media/${asset.id}`;
@@ -62,6 +75,7 @@ function renderSources() {
       $('#collection').value = '';
       renderSources();
       renderCollections();
+      renderPeople();
       filter();
     });
     $('#sources').append(button);
@@ -77,21 +91,24 @@ function renderCollections() {
   $('#collection').value = collections.includes(selected) ? selected : '';
 }
 
+function updateFilteredAssets() {
+  state.filtered = filterAssets(state.assets, { search: $('#search').value, source: state.source,
+    kind: state.kind, collection: $('#collection').value, person: $('#person').value, review: $('#review-filter').value, order: $('#sort').value });
+}
+
 function filter() {
-  const terms = $('#search').value.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const collection = $('#collection').value;
-  state.filtered = state.assets.filter(asset => {
-    const text = `${asset.name} ${asset.relativePath} ${asset.collection} ${asset.source}`.toLowerCase();
-    return (!state.source || state.source === asset.source) &&
-      (state.kind === 'all' || state.kind === asset.kind) &&
-      (!collection || collection === asset.collection) && terms.every(term => text.includes(term));
-  });
-  const order = $('#sort').value;
-  state.filtered.sort((a, b) => order === 'name' ? a.name.localeCompare(b.name, undefined, { numeric: true }) :
-    order === 'largest' ? b.bytes - a.bytes : order === 'oldest' ? a.modifiedAt.localeCompare(b.modifiedAt) :
-    b.modifiedAt.localeCompare(a.modifiedAt));
+  updateFilteredAssets();
   state.visible = 80;
   renderGallery();
+}
+
+function renderPeople() {
+  const selected = $('#person').value;
+  const people = listPeople(state.assets);
+  const options = people.map(person => new Option(person.name, person.id));
+  $('#person').replaceChildren(new Option('All people', ''), new Option('Unassigned / needs review', '__unassigned__'), ...options);
+  $('#person').value = selected === '__unassigned__' || people.some(person => person.id === selected) ? selected : '';
+  datasetReview.contextChanged();
 }
 
 const videoObserver = new IntersectionObserver(entries => {
@@ -103,8 +120,9 @@ const videoObserver = new IntersectionObserver(entries => {
   }
 }, { rootMargin: '150px' });
 
-function assetCard(asset, index) {
+function assetCard(asset) {
   const card = element('article', `asset-card source-${asset.source.toLowerCase()}`);
+  card.dataset.assetId = asset.id;
   const button = element('button', 'asset-open');
   button.setAttribute('aria-label', `Preview ${asset.name}`);
   const thumbnail = element('span', 'thumbnail');
@@ -132,21 +150,47 @@ function assetCard(asset, index) {
   const title = element('span', 'asset-name', asset.name);
   title.title = asset.name;
   button.append(thumbnail, title);
-  button.addEventListener('click', () => openPreview(index));
+  button.addEventListener('click', () => openPreview(state.filtered.findIndex(item => item.id === asset.id)));
   const metadata = element('div', 'asset-meta');
   const collection = element('span', 'collection-name', asset.collection);
   collection.title = `${asset.source} / ${asset.relativePath}`;
   metadata.append(element('span', 'source-indicator'), collection, element('span', 'file-size', bytes(asset.bytes)));
   card.append(button, metadata);
+  updateCardReview(card, asset);
   return card;
 }
 
-function renderGallery(append = false) {
-  const start = append ? $('#gallery').childElementCount : 0;
-  if (!append) { videoObserver.disconnect(); $('#gallery').replaceChildren(); }
-  const fragment = document.createDocumentFragment();
-  state.filtered.slice(start, state.visible).forEach((asset, offset) => fragment.append(assetCard(asset, start + offset)));
-  $('#gallery').append(fragment);
+function updateCardReview(card, asset) {
+  card.querySelector('.person-names')?.remove();
+  card.querySelector('.dataset-card-review')?.remove();
+  const names = asset.people.filter(person => person.id.startsWith('person-')).map(person => person.name);
+  if (names.length) card.append(element('p', 'person-names', names.join(', ')));
+  const review = datasetReview.cardActions(asset);
+  if (review) card.append(review);
+}
+
+function renderGallery(append = false, changedAsset = '') {
+  if (changedAsset) {
+    const gallery = $('#gallery');
+    const existing = new Map(Array.from(gallery.children).map(card => [card.dataset.assetId, card]));
+    const visible = state.filtered.slice(0, state.visible);
+    const keep = new Set(visible.map(asset => asset.id));
+    for (const [id, card] of existing) if (!keep.has(id)) {
+      card.querySelectorAll('video').forEach(video => videoObserver.unobserve(video));
+      card.remove();
+    }
+    visible.forEach((asset, index) => {
+      const card = existing.get(asset.id) ?? assetCard(asset);
+      if (asset.id === changedAsset) updateCardReview(card, asset);
+      if (gallery.children[index] !== card) gallery.insertBefore(card, gallery.children[index] ?? null);
+    });
+  } else {
+    const start = append ? $('#gallery').childElementCount : 0;
+    if (!append) { videoObserver.disconnect(); $('#gallery').replaceChildren(); }
+    const fragment = document.createDocumentFragment();
+    state.filtered.slice(start, state.visible).forEach(asset => fragment.append(assetCard(asset)));
+    $('#gallery').append(fragment);
+  }
   $('#gallery').setAttribute('aria-busy', 'false');
   const total = state.filtered.length;
   $('#result-count').textContent = `${number(total)} asset${total === 1 ? '' : 's'} · ${bytes(state.filtered.reduce((sum, asset) => sum + asset.bytes, 0))}`;
@@ -186,7 +230,10 @@ function openPreview(index) {
   $('#previous').disabled = index === 0;
   $('#next').disabled = index === state.filtered.length - 1;
   $('#preview-details').replaceChildren();
-  for (const [key, value] of [['Format', asset.mime], ['Size', bytes(asset.bytes)], ['Saved', date(asset.modifiedAt)], ['File', asset.relativePath]]) {
+  const saved = assetDate(asset);
+  for (const [key, value] of [['Format', asset.mime], ['Size', bytes(asset.bytes)],
+    [asset.source === 'Bookmarks' ? 'Bookmarked' : 'Saved', saved ? date(saved) : 'Unknown'],
+    ['People', asset.people.filter(person => person.id.startsWith('person-')).map(person => `${person.name}${person.inferred ? ' (suggested)' : ' (reviewed)'}`).join(', ') || 'Unassigned'], ['File', asset.relativePath]]) {
     $('#preview-details').append(element('dt', '', key), element('dd', '', value));
   }
   $('#download').href = `${mediaUrl(asset)}?download=1`;
@@ -201,11 +248,13 @@ async function load(refresh = false) {
   try {
     const result = await request(refresh ? '/api/refresh' : '/api/assets', refresh ? { method: 'POST' } : undefined);
     state.assets = result.assets;
+    void datasetReview.refreshStatus();
     $('#total-count').textContent = number(state.assets.length);
     $('#scan-time').textContent = `Updated ${new Date(result.scannedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     notice(result.warnings.slice(0, 3).join(' ') + (result.warnings.length > 3 ? ` (${result.warnings.length} files or folders skipped.)` : ''));
     renderSources();
     renderCollections();
+    renderPeople();
     filter();
   } catch (error) {
     if (!$('#login').open) notice(error.message || 'Connection lost. Check the server and refresh the library.');
@@ -237,6 +286,8 @@ $('#refresh').addEventListener('click', () => load(true));
 let searchTimer;
 $('#search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(filter, 120); });
 $('#collection').addEventListener('change', filter);
+$('#person').addEventListener('change', () => { datasetReview.contextChanged(); filter(); });
+$('#review-filter').addEventListener('change', filter);
 $('#sort').addEventListener('change', filter);
 document.querySelectorAll('[data-kind]').forEach(button => button.addEventListener('click', () => {
   state.kind = button.dataset.kind;
@@ -247,9 +298,12 @@ $('#clear-filters').addEventListener('click', () => {
   state.source = '';
   $('#search').value = '';
   $('#collection').value = '';
+  $('#person').value = '';
+  $('#review-filter').value = 'all';
   $('[data-kind="all"]').click();
   renderSources();
   renderCollections();
+  renderPeople();
 });
 $('#load-more').addEventListener('click', () => { state.visible += 80; renderGallery(true); });
 $('#previous').addEventListener('click', () => openPreview(state.current - 1));

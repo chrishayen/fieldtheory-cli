@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process';
 import { redditWorkerPath } from './reddit-runtime.js';
+import type { RedditSession } from './reddit-session.js';
 
-export interface RedditDownloadRequest {
+export interface RedditDownloadRequest extends RedditSession {
   listingUrl: string;
   outputDir: string;
   archivePath: string;
-  cookies: Record<string, string>;
   limit?: number;
   delayMs: number;
 }
@@ -78,7 +78,8 @@ export async function runRedditProcess(options: RedditDownloadRequest & {
     // Explicit fields prevent callbacks, credentials, or other process options
     // from accidentally becoming command arguments or a saved config file.
     child.stdin.end(JSON.stringify({ listingUrl: options.listingUrl, outputDir: options.outputDir,
-      archivePath: options.archivePath, cookies: options.cookies, limit: options.limit, delayMs: options.delayMs }));
+      archivePath: options.archivePath, cookies: options.cookies, browser: options.browser,
+      limit: options.limit, delayMs: options.delayMs }));
     if (options.signal?.aborted) abort();
   });
 }

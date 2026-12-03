@@ -1,8 +1,11 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { assetRoots, scanAssets, type AssetCatalog } from './asset-browser-catalog.js';
 import { streamAsset } from './asset-browser-media.js';
+import { peopleApi } from './people-api.js';
+import { peopleCatalogPath } from './bookmark-people-store.js';
+import { curationPath } from './people-curation.js';
 
 interface BrowserOptions { host: string; port: number; token: string; roots: string[] }
 const cookieName = 'ft_asset_access';
@@ -25,11 +28,25 @@ function json(response: ServerResponse, status: number, value: unknown): void {
 
 export async function startAssetBrowser(options: BrowserOptions) {
   const roots = assetRoots(options.roots);
+  const sourceRevision = async () => (await Promise.all([peopleCatalogPath(), curationPath()].map(async file => {
+    try { return String((await stat(file, { bigint: true })).mtimeNs); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'missing'; throw error; }
+  }))).join(':');
+  let revision = await sourceRevision();
   let catalog: AssetCatalog = await scanAssets(roots);
   let refresh: Promise<void> | undefined;
+  async function refreshCatalog(force = false): Promise<void> {
+    const current = await sourceRevision();
+    if (force || current !== revision) {
+      refresh ??= scanAssets(roots).then(next => { catalog = next; revision = current; }).finally(() => { refresh = undefined; });
+      await refresh;
+    }
+  }
   const staticFiles = new Map(await Promise.all([
     ['/', 'asset-browser.html', 'text/html; charset=utf-8'],
     ['/app.js', 'asset-browser.js', 'text/javascript; charset=utf-8'],
+    ['/asset-browser-filters.js', 'asset-browser-filters.js', 'text/javascript; charset=utf-8'],
+    ['/asset-browser-review.js', 'asset-browser-review.js', 'text/javascript; charset=utf-8'],
     ['/styles.css', 'asset-browser.css', 'text/css; charset=utf-8'],
   ].map(async ([route, file, type]) => [route, { type, body: await readFile(new URL(`../web/${file}`, import.meta.url)) }] as const)));
 
@@ -54,9 +71,9 @@ export async function startAssetBrowser(options: BrowserOptions) {
         return;
       }
       if (!authenticated(request, options.token)) { json(response, 401, { error: 'Enter the access key printed by ft assets.' }); return; }
+      if (await peopleApi(request, response, catalog, () => refreshCatalog(true))) return;
       if (url.pathname === '/api/refresh' && request.method === 'POST') {
-        refresh ??= scanAssets(roots).then(next => { catalog = next; }).finally(() => { refresh = undefined; });
-        await refresh;
+        await refreshCatalog(true);
         json(response, 200, { assets: catalog.assets, warnings: catalog.warnings, scannedAt: catalog.scannedAt });
         return;
       }
@@ -64,6 +81,7 @@ export async function startAssetBrowser(options: BrowserOptions) {
         response.writeHead(405, { Allow: 'GET, HEAD' }).end(); return;
       }
       if (url.pathname === '/api/assets') {
+        await refreshCatalog();
         json(response, 200, { assets: catalog.assets, warnings: catalog.warnings, scannedAt: catalog.scannedAt });
         return;
       }

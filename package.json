@@ -12,6 +12,7 @@
     "test": "tsx --test tests/**/*.test.ts",
     "test:instagram": "python3 -m unittest discover -s tests -p 'instagram_*_test.py'",
     "test:reddit": "python3 -m unittest discover -s tests -p 'reddit_*_test.py'",
+    "test:people": "python3 -m unittest discover -s tests -p 'people_*_test.py'",
     "dev": "tsx src/cli.ts",
     "start": "node dist/cli.js",
     "prepublishOnly": "npm run build"
@@ -23,6 +24,7 @@
     "python/*.py",
     "python/requirements.txt",
     "python/reddit-requirements.txt",
+    "python/people-requirements.txt",
     "LICENSE",
     "README.md"
   ],

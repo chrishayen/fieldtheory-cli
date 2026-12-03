@@ -34,9 +34,20 @@
     <div class="toolbar">
       <label class="search"><svg class="icon"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search files, collections, sources…" aria-label="Search media"><kbd>/</kbd></label>
       <label class="select-label"><span class="sr-only">Collection</span><select id="collection"><option value="">All collections</option></select></label>
-      <label class="select-label"><span class="sr-only">Sort assets</span><select id="sort"><option value="newest">Recently saved</option><option value="oldest">Oldest first</option><option value="name">Filename A–Z</option><option value="largest">Largest files</option></select></label>
+      <label class="select-label"><span class="sr-only">Person</span><select id="person"><option value="">All people</option></select></label>
+      <label class="select-label"><span class="sr-only">Sort assets</span><select id="sort"><option value="newest">Recently bookmarked / saved</option><option value="oldest">Oldest first</option><option value="person">Person A–Z</option><option value="name">Filename A–Z</option><option value="largest">Largest files</option></select></label>
     </div>
     <div class="filter-row"><div class="type-filters" role="group" aria-label="Media type"><button data-kind="all" aria-pressed="true">All media</button><button data-kind="image" aria-pressed="false"><svg class="icon"><use href="#i-image"/></svg>Images</button><button data-kind="video" aria-pressed="false"><svg class="icon"><use href="#i-video"/></svg>Videos</button><button data-kind="audio" aria-pressed="false"><svg class="icon"><use href="#i-audio"/></svg>Audio</button></div><span id="result-count" aria-live="polite">Loading library…</span></div>
+    <section class="dataset-toolbar" aria-label="Training dataset review">
+      <div><strong>Training dataset</strong><p>Check each photo before approving it. Suggestions are not verified identities.</p><p id="recognition-status" role="status"></p></div>
+      <label>Person name<input id="dataset-person-name" type="text" maxlength="100" placeholder="Select a person or enter a correction"></label>
+      <label>Other names<input id="dataset-aliases" type="text" placeholder="Alternate names, separated by commas"></label>
+      <button id="merge-person-names" class="quiet-button" type="button">Combine names</button>
+      <label>Review view<select id="review-filter"><option value="all">All suggestions</option><option value="face">Face-match suggestions</option><option value="caption">Caption-only candidates</option><option value="pending">Not reviewed</option><option value="approved">Approved</option><option value="excluded">Excluded</option></select></label>
+      <label>Training trigger<input id="dataset-trigger" type="text" maxlength="64" placeholder="e.g. mioimada"></label>
+      <button id="export-dataset" class="primary-button" type="button">Export approved images</button>
+      <p id="dataset-result" role="status"></p>
+    </section>
     <p id="notice" class="notice" role="status" hidden></p>
     <div id="gallery" class="gallery" aria-label="Media gallery" aria-busy="true"></div>
     <div id="empty" class="empty-state" hidden><svg class="empty-icon icon"><use href="#i-folder"/></svg><h2 id="empty-title">Your archive starts here</h2><p id="empty-description"></p><button id="clear-filters" class="primary-button" hidden>Clear filters</button></div>

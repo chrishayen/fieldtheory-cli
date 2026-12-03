@@ -63,7 +63,7 @@ export interface BookmarkRecord {
   text: string;
   postedAt?: string | null;
   bookmarkedAt?: string | null;
-  /** X's opaque bookmark ordering key. Useful for chronology, not timestamps. */
+  /** X bookmark ordering key: upper bits are Unix milliseconds (sortIndex >> 20). */
   sortIndex?: string | null;
   syncedAt: string;
   conversationId?: string;

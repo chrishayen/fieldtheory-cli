@@ -1,5 +1,6 @@
 import { registerInstagramInstall } from './fetch-media-cli.js';
 import { registerRedditInstall } from './reddit-cli.js';
+import { registerPeopleInstall, registerPeopleCommands } from './bookmark-people-cli.js';
 import type { Command } from 'commander';
 import { buildFieldTheoryOpenTarget, inferOpenKind, openFieldTheoryTarget, type FieldTheoryOpenKind } from './app-open.js';
 import { installFieldTheoryApp } from './app-install.js';
@@ -383,6 +384,8 @@ export function registerCompanionCommands(program: Command, safe: SafeAction): v
 
   registerInstagramInstall(install, safe);
   registerRedditInstall(install, safe);
+  registerPeopleInstall(install, safe);
+  registerPeopleCommands(program, safe);
 
   install
     .command('app')

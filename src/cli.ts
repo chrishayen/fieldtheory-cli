@@ -6,8 +6,8 @@ import { runTwitterOAuthFlow } from './xauth.js';
 import { syncBookmarksGraphQL, syncGaps, syncBookmarkFolders } from './graphql-bookmarks.js';
 import type { SyncProgress, GapFillProgress, FolderSyncProgress } from './graphql-bookmarks.js';
 import type { BookmarkFolder, QuotedTweetSnapshot } from './types.js';
-import { DEFAULT_MEDIA_MAX_BYTES, fetchBookmarkMediaBatch } from './bookmark-media.js';
-import type { MediaFetchManifest, MediaFetchProgress } from './bookmark-media.js';
+import { DEFAULT_MEDIA_MAX_BYTES } from './bookmark-media.js';
+import { createBookmarkMediaRunner } from './bookmark-media-runner.js';
 import { registerFetchMediaCommand } from './fetch-media-cli.js';
 import { registerAssetBrowserCommand } from './asset-browser-cli.js';
 import {
@@ -35,7 +35,7 @@ import { exportBookmarks } from './md-export.js';
 import { renderViz } from './bookmarks-viz.js';
 import { listBrowserIds } from './browsers.js';
 import { configureHttpProxyFromEnv } from './http-proxy.js';
-import { canonicalLibraryDir, dataDir, ensureDataDir, isFirstRun, migrateLegacyIdeasData, twitterBookmarksIndexPath, twitterBackfillStatePath, mdDir, bookmarkMediaDir, bookmarkMediaManifestPath } from './paths.js';
+import { canonicalLibraryDir, dataDir, ensureDataDir, isFirstRun, migrateLegacyIdeasData, twitterBookmarksIndexPath, twitterBackfillStatePath, mdDir } from './paths.js';
 import { PromptCancelledError, promptText } from './prompt.js';
 import { skillWithFrontmatter, installSkill, uninstallSkill } from './skill.js';
 import { registerCompanionCommands } from './companion-cli.js';
@@ -237,58 +237,7 @@ function formatRetryAfter(seconds?: number): string | undefined {
   return remainingSeconds > 0 ? `${minutes}m ${remainingSeconds}s` : `${minutes}m`;
 }
 
-function printMediaFetchSummary(result: MediaFetchManifest): void {
-  if (result.processed === 0) {
-    console.log('  ✓ No pending media assets found');
-  }
-  console.log(`  ✓ ${result.downloaded} media assets downloaded`);
-  if (result.skippedTooLarge > 0) {
-    console.log(`  ${result.skippedTooLarge} media assets skipped for size`);
-  }
-  if (result.failed > 0) {
-    console.log(`  ${result.failed} media assets failed`);
-  }
-  console.log(`  ✓ Media: ${bookmarkMediaDir()}`);
-  console.log(`  ✓ Manifest: ${bookmarkMediaManifestPath()}`);
-}
-
-async function runMediaFetchWithProgress(options: { limit?: number; maxBytes?: number; skipProfileImages?: boolean; retryFailed?: boolean } = {}): Promise<MediaFetchManifest> {
-  const startTime = Date.now();
-  const controller = new AbortController();
-  let lastMedia: MediaFetchProgress = {
-    candidateBookmarks: 0,
-    processed: 0,
-    downloaded: 0,
-    skippedTooLarge: 0,
-    failed: 0,
-  };
-  const spinner = createSpinner(() => {
-    const elapsed = Math.round((Date.now() - startTime) / 1000);
-    return `Fetching media...  ${lastMedia.processed} processed  │  ${lastMedia.downloaded} downloaded  │  ${elapsed}s`;
-  }, {
-    onSigint: () => {
-      controller.abort();
-      console.log('\n  Interrupted. Saving media progress...\n');
-    },
-  });
-  const result = await runWithSpinner(spinner, () => fetchBookmarkMediaBatch({
-    limit: options.limit,
-    maxBytes: options.maxBytes,
-    skipProfileImages: options.skipProfileImages,
-    retryFailed: options.retryFailed,
-    signal: controller.signal,
-    onProgress: (progress: MediaFetchProgress) => {
-      lastMedia = progress;
-      spinner.update();
-    },
-  }));
-  console.log('');
-  printMediaFetchSummary(result);
-  if (controller.signal.aborted) {
-    console.log('  Interrupted. Progress has been saved; run the same command again to continue.\n');
-  }
-  return result;
-}
+const runMediaFetchWithProgress = createBookmarkMediaRunner({ createSpinner, runWithSpinner });
 
 /**
  * Parse the `--cookies <ct0> [auth_token]` variadic option into the shape
@@ -836,6 +785,7 @@ export function buildCli() {
     .option('--yes', 'Skip confirmation prompts', false)
     .option('--classify', 'Classify new bookmarks with LLM after syncing', false)
     .option('--no-media', 'Skip downloading media assets after syncing (default: media is downloaded)')
+    .option('--no-people', 'Skip face recognition and caption-based person naming')
     .option('--media-max-bytes <n>', 'Per-asset byte limit for media downloads (default: 200 MB)', (v: string) => Number(v), DEFAULT_MEDIA_MAX_BYTES)
     .option('--skip-profile-images', 'Skip downloading author profile images', false)
     .option('--max-pages <n>', 'Max pages to fetch (default: unlimited)', (v: string) => Number(v))
@@ -895,7 +845,7 @@ export function buildCli() {
           : DEFAULT_MEDIA_MAX_BYTES;
         const postSyncMediaFetch = async (): Promise<void> => {
           if (!downloadMedia) return;
-          await runMediaFetchWithProgress({ maxBytes: mediaMaxBytes, skipProfileImages: Boolean(options.skipProfileImages) });
+          await runMediaFetchWithProgress({ maxBytes: mediaMaxBytes, skipProfileImages: Boolean(options.skipProfileImages), people: options.people });
           console.log('');
         };
 
@@ -940,7 +890,7 @@ export function buildCli() {
             if (result.textExpanded > 0) console.log(`  \u2713 ${result.textExpanded} truncated texts expanded`);
             if (result.articlesEnriched > 0) console.log(`  \u2713 ${result.articlesEnriched} linked articles enriched`);
             if (result.bookmarkedAtRepaired > 0) {
-              console.log(`  \u2713 ${result.bookmarkedAtRepaired} invalid bookmark dates cleared`);
+              console.log(`  \u2713 ${result.bookmarkedAtRepaired} bookmark dates repaired`);
               await rebuildIndex();
             }
             if (result.failed > 0) {
@@ -1076,7 +1026,7 @@ export function buildCli() {
             }
           }
           if (result.bookmarkedAtRepaired > 0) {
-            console.log(`  \u2713 ${result.bookmarkedAtRepaired} invalid bookmark dates cleared`);
+            console.log(`  \u2713 ${result.bookmarkedAtRepaired} bookmark dates repaired`);
           }
           if (result.bookmarkedAtMissing > 0) {
             console.log(`  ${result.bookmarkedAtMissing} bookmarks missing a reliable bookmark date`);

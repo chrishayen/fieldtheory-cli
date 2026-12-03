@@ -11,6 +11,17 @@ export interface RedditSessionOptions {
   firefoxProfileDir?: string;
 }
 
+export interface RedditSession {
+  cookies: Record<string, string>;
+  browser: 'chrome' | 'firefox';
+}
+
+interface RedditSessionDependencies {
+  loadConfig: typeof loadChromeSessionConfig;
+  readChrome: typeof extractChromeCookies;
+  readFirefox: typeof extractFirefoxCookies;
+}
+
 export function validateRedditCookies(input: Record<string, string>): Record<string, string> {
   const cookies: Record<string, string> = {};
   for (const name of COOKIE_NAMES) {
@@ -29,14 +40,21 @@ export function validateRedditCookies(input: Record<string, string>): Record<str
 }
 
 /** Public downloads do not inspect browser data unless a browser/profile is selected. */
-export function loadRedditSession(options: RedditSessionOptions = {}): Record<string, string> {
+export function loadRedditSession(options: RedditSessionOptions = {},
+  dependencies: RedditSessionDependencies = {
+    loadConfig: loadChromeSessionConfig, readChrome: extractChromeCookies, readFirefox: extractFirefoxCookies,
+  },
+): RedditSession {
   loadEnv();
   if (!options.browser && !options.chromeUserDataDir && !options.chromeProfileDirectory && !options.firefoxProfileDir &&
-      !process.env.FT_BROWSER && !process.env.FT_CHROME_USER_DATA_DIR && !process.env.FT_CHROME_PROFILE_DIRECTORY) return {};
-  const config = loadChromeSessionConfig({ browserId: options.browser ?? (options.firefoxProfileDir ? 'firefox' : undefined) });
+      !process.env.FT_BROWSER && !process.env.FT_CHROME_USER_DATA_DIR && !process.env.FT_CHROME_PROFILE_DIRECTORY) {
+    return { cookies: {}, browser: 'chrome' };
+  }
+  const config = dependencies.loadConfig({ browserId: options.browser ?? (options.firefoxProfileDir ? 'firefox' : undefined) });
   const cookies = config.browser.cookieBackend === 'firefox'
-    ? extractFirefoxCookies('reddit.com', COOKIE_NAMES, options.firefoxProfileDir)
-    : extractChromeCookies(options.chromeUserDataDir ?? config.chromeUserDataDir,
+    ? dependencies.readFirefox('reddit.com', COOKIE_NAMES, options.firefoxProfileDir)
+    : dependencies.readChrome(options.chromeUserDataDir ?? config.chromeUserDataDir,
       options.chromeProfileDirectory ?? config.chromeProfileDirectory, 'reddit.com', COOKIE_NAMES, config.browser);
-  return validateRedditCookies(cookies);
+  return { cookies: validateRedditCookies(cookies),
+    browser: config.browser.cookieBackend === 'firefox' ? 'firefox' : 'chrome' };
 }

@@ -12,12 +12,14 @@ async function fixture(body: string, fn: (options: Parameters<typeof runRedditPr
   await writeFile(workerPath, `import json, sys, os, signal, time\nrequest = json.load(sys.stdin)\n${body}\n`);
   try {
     await fn({ python, workerPath, outputDir, listingUrl: 'https://www.reddit.com/r/pics/new/',
-      archivePath: path.join(outputDir, 'downloads.sqlite3'), cookies: { reddit_session: 'synthetic-secret' }, delayMs: 600 });
+      archivePath: path.join(outputDir, 'downloads.sqlite3'), cookies: { reddit_session: 'synthetic-secret' },
+      browser: 'firefox', delayMs: 600 });
   } finally { await rm(outputDir, { recursive: true, force: true }); }
 }
 
 test('Reddit worker receives credentials through stdin while stdout and stderr become progress', async () => {
   await fixture(`assert request["cookies"]["reddit_session"] == "synthetic-secret"
+assert request["browser"] == "firefox"
 assert "synthetic-secret" not in str(sys.argv) + str(dict(os.environ))
 print("saved image", flush=True)
 print("scanning listing", file=sys.stderr, flush=True)`, async options => {
